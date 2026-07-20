@@ -1,7 +1,10 @@
+const cors = require("cors");
 const express = require("express");
+
 const { PrismaClient } = require("@prisma/client");
 
 const app = express();
+app.use(cors());
 const prisma = new PrismaClient(); // our connection to the database
 app.use(express.json());
 
