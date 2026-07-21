@@ -14,18 +14,60 @@ app.get("/", (req, res) => {
 });
 
 // CREATE a task
+// CREATE a task
 app.post("/tasks", async (req, res) => {
-  const { title } = req.body;              // 1. read the title from the request
-  const task = await prisma.task.create({  // 2. tell the database to store it
-    data: { title: title },
+  const { title, priority } = req.body;
+
+  // today's date as "YYYY-MM-DD" (e.g. "2026-07-20")
+  const today = new Date().toISOString().split("T")[0];
+
+  const task = await prisma.task.create({
+    data: {
+      title: title,
+      priority: priority || "must", // default to must if not sent
+      date: today,                  // auto-stamp today
+    },
   });
-  res.json(task);                          // 3. send the created task back
+  res.json(task);
 });
 
 // READ all tasks
+// READ today's tasks
 app.get("/tasks", async (req, res) => {
-  const tasks = await prisma.task.findMany(); // ask DB for all tasks
+  const today = new Date().toISOString().split("T")[0];
+  const tasks = await prisma.task.findMany({
+    where: { date: today },   // only today's tasks
+  });
   res.json(tasks);
+});
+
+// GET today's summary: points + whether the day is "complete"
+app.get("/today", async (req, res) => {
+  const today = new Date().toISOString().split("T")[0];
+
+  const tasks = await prisma.task.findMany({ where: { date: today } });
+
+  // split into must-dos and bonus tasks
+  const mustTasks = tasks.filter((t) => t.priority === "must");
+  const bonusTasks = tasks.filter((t) => t.priority === "bonus");
+
+  const mustDone = mustTasks.filter((t) => t.done).length;
+  const bonusDone = bonusTasks.filter((t) => t.done).length;
+
+  // a day is "complete" only if there's at least 1 must-do AND all are done
+  const dayComplete = mustTasks.length > 0 && mustDone === mustTasks.length;
+
+  // points
+  let points = mustDone * 10 + bonusDone * 5;
+  if (dayComplete) points += 20; // streak bonus
+
+  res.json({
+    date: today,
+    totalMust: mustTasks.length,
+    mustDone: mustDone,
+    dayComplete: dayComplete,
+    points: points,
+  });
 });
 
 // UPDATE a task (toggle done)
