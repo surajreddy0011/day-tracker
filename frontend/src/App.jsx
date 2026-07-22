@@ -1,8 +1,7 @@
 import { useState, useEffect } from "react";
 import "./App.css";
 
-const API = "http://localhost:3000";
-
+const API = import.meta.env.VITE_API_URL || "http://localhost:3000";
 function App() {
   const [token, setToken] = useState(localStorage.getItem("token"));
   const [viewDate, setViewDate] = useState("today"); // "today" or "tomorrow"
