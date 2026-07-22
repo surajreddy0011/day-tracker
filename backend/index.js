@@ -35,25 +35,24 @@ app.get("/", (req, res) => {
 
 // CREATE a task (protected)
 app.post("/tasks", requireAuth, async (req, res) => {
-  const { title, priority } = req.body;
+  const { title, priority, date } = req.body;
   const today = new Date().toISOString().split("T")[0];
 
   const task = await prisma.task.create({
     data: {
       title: title,
       priority: priority || "must",
-      date: today,
-      ownerId: req.userId,   // stamp the logged-in user's id
+      date: date || today,   // use given date, or default to today
+      ownerId: req.userId,
     },
   });
   res.json(task);
 });
-
 // READ today's tasks (protected, only YOUR tasks)
 app.get("/tasks", requireAuth, async (req, res) => {
-  const today = new Date().toISOString().split("T")[0];
+  const date = req.query.date || new Date().toISOString().split("T")[0];
   const tasks = await prisma.task.findMany({
-    where: { date: today, ownerId: req.userId },
+    where: { date: date, ownerId: req.userId },
   });
   res.json(tasks);
 });
@@ -143,6 +142,83 @@ app.post("/login", async (req, res) => {
   });
 
   res.json({ token: token });
+});
+
+// CREATE a time entry
+app.post("/time", requireAuth, async (req, res) => {
+  const { activity, minutes } = req.body;
+  const today = new Date().toISOString().split("T")[0];
+
+  const entry = await prisma.timeEntry.create({
+    data: {
+      activity: activity,
+      minutes: parseInt(minutes),
+      date: today,
+      ownerId: req.userId,
+    },
+  });
+  res.json(entry);
+});
+
+// READ today's time entries
+app.get("/time", requireAuth, async (req, res) => {
+  const today = new Date().toISOString().split("T")[0];
+  const entries = await prisma.timeEntry.findMany({
+    where: { date: today, ownerId: req.userId },
+  });
+  res.json(entries);
+});
+
+// DELETE a time entry
+app.delete("/time/:id", requireAuth, async (req, res) => {
+  const id = parseInt(req.params.id);
+  await prisma.timeEntry.delete({
+    where: { id: id, ownerId: req.userId },
+  });
+  res.json({ message: "Deleted" });
+});
+
+
+function dateStringOffset(offset) {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return d.toISOString().split("T")[0];
+}
+
+app.get("/history", requireAuth, async (req, res) => {
+  const days = parseInt(req.query.days) || 14;
+
+  // build the list of the last `days` dates, oldest first
+  const dateList = [];
+  for (let i = days - 1; i >= 0; i--) {
+    dateList.push(dateStringOffset(-i));
+  }
+
+  const tasks = await prisma.task.findMany({
+    where: { ownerId: req.userId, date: { in: dateList } },
+  });
+
+  const history = dateList.map((date) => {
+    const dayTasks = tasks.filter((t) => t.date === date);
+    const mustTasks = dayTasks.filter((t) => t.priority === "must");
+    const mustDone = mustTasks.filter((t) => t.done).length;
+
+    let status;
+    if (mustTasks.length === 0) status = "empty";
+    else if (mustDone === mustTasks.length) status = "complete";
+    else status = "incomplete";
+
+    return { date, status };
+  });
+
+  // count consecutive complete days ending today
+  let currentStreak = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].status === "complete") currentStreak++;
+    else break;
+  }
+
+  res.json({ history, currentStreak });
 });
 
 

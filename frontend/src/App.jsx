@@ -5,27 +5,61 @@ const API = "http://localhost:3000";
 
 function App() {
   const [token, setToken] = useState(localStorage.getItem("token"));
+  const [viewDate, setViewDate] = useState("today"); // "today" or "tomorrow"
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
+  const [history, setHistory] = useState(null);
 
   const [tasks, setTasks] = useState([]);
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState("must");
   const [summary, setSummary] = useState(null);
+  const [timeEntries, setTimeEntries] = useState([]);
+const [activity, setActivity] = useState("");
+const [minutes, setMinutes] = useState("");
 
   // whenever we have a token, load tasks + summary
   useEffect(() => {
     if (token) {
       loadTasks();
       loadSummary();
+      loadTimeEntries();
+      loadHistory(); 
     }
-  }, [token]);
+  }, [token, viewDate]);   // ← add viewDate here
+
+  function getDateString(offsetDays) {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    return d.toISOString().split("T")[0];
+  }
+  
+  const selectedDate = viewDate === "today" ? getDateString(0) : getDateString(1);
 
   function loadTasks() {
-    fetch(`${API}/tasks`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`${API}/tasks?date=${selectedDate}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
       .then((res) => res.json())
       .then((data) => setTasks(data));
+  }
+  
+  function addTask() {
+    fetch(`${API}/tasks`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ title, priority, date: selectedDate }),
+    })
+      .then((res) => res.json())
+      .then((newTask) => {
+        if (selectedDate === getDateString(0)) loadSummary(); // only affects today's points
+        loadTasks(); // refresh the current view
+        setTitle("");
+      });
   }
 
   function loadSummary() {
@@ -33,6 +67,7 @@ function App() {
       .then((res) => res.json())
       .then((data) => setSummary(data));
   }
+
 
   function signup() {
     fetch(`${API}/signup`, {
@@ -72,22 +107,7 @@ function App() {
     setSummary(null);
   }
 
-  function addTask() {
-    fetch(`${API}/tasks`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ title, priority }),
-    })
-      .then((res) => res.json())
-      .then((newTask) => {
-        setTasks([...tasks, newTask]);
-        setTitle("");
-        loadSummary();
-      });
-  }
+ 
 
   function toggleDone(task) {
     fetch(`${API}/tasks/${task.id}`, {
@@ -115,17 +135,56 @@ function App() {
     });
   }
 
-  // ---- LOGIN SCREEN ----
+
+  function loadTimeEntries() {
+    fetch(`${API}/time`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => res.json())
+      .then((data) => setTimeEntries(data));
+  }
+  
+  function addTimeEntry() {
+    fetch(`${API}/time`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ activity, minutes }),
+    })
+      .then((res) => res.json())
+      .then((entry) => {
+        setTimeEntries([...timeEntries, entry]);
+        setActivity("");
+        setMinutes("");
+      });
+  }
+
+  function loadHistory() {
+    fetch(`${API}/history?days=14`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => res.json())
+      .then((data) => setHistory(data));
+  }
+  
+  function deleteTimeEntry(id) {
+    fetch(`${API}/time/${id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }).then(() => {
+      setTimeEntries(timeEntries.filter((t) => t.id !== id));
+    });
+  }
+
   if (!token) {
     return (
-      <div className="app">
-        <h1>My Day 🌱</h1>
-        <div className="add-row" style={{ flexDirection: "column" }}>
+      <div className="auth-screen">
+        <div className="auth-card">
+          <h1>My Day 🌱</h1>
           <input
             placeholder="Email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            
           />
           <input
             placeholder="Password"
@@ -133,9 +192,11 @@ function App() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-          {authError && <p style={{ color: "var(--red)" }}>{authError}</p>}
-          <button onClick={login}>Log in</button>
-          <button onClick={signup}>Sign up</button>
+          {authError && <p style={{ color: "var(--red)", fontSize: 13 }}>{authError}</p>}
+          <button className="btn-primary" onClick={login}>Log in</button>
+          <button className="btn-secondary" onClick={signup}>
+            No account? Sign up
+          </button>
         </div>
       </div>
     );
@@ -144,10 +205,26 @@ function App() {
   // ---- MAIN APP (logged in) ----
   return (
     <div className="app">
-      <h1>My Day 🌱</h1>
-      <button onClick={logout} style={{ float: "right" }}>Log out</button>
+    <div className="app-header">
+  <h1>My Day 🌱</h1>
+  <button className="logout-btn" onClick={logout}>Log out</button>
+</div>
+<div className="add-row" style={{ marginBottom: 16 }}>
+  <button
+    className={viewDate === "today" ? "btn-primary" : "logout-btn"}
+    onClick={() => setViewDate("today")}
+  >
+    Today
+  </button>
+  <button
+    className={viewDate === "tomorrow" ? "btn-primary" : "logout-btn"}
+    onClick={() => setViewDate("tomorrow")}
+  >
+    Tomorrow
+  </button>
+</div>
 
-      {summary && (
+      {viewDate === "today" && summary && (
         <div className="summary">
           <span className={`dot ${summary.dayComplete ? "green" : "red"}`} />
           <span className="summary-text">
@@ -190,6 +267,50 @@ function App() {
           </li>
         ))}
       </ul>
+      {viewDate === "today" && (
+  <>
+    <h2 style={{ marginTop: 32, marginBottom: 12 }}>Time Log ⏱️</h2>
+
+    <div className="add-row">
+      <input
+        value={activity}
+        onChange={(e) => setActivity(e.target.value)}
+        placeholder="Activity (e.g. Coding)"
+      />
+      <input
+        value={minutes}
+        onChange={(e) => setMinutes(e.target.value)}
+        placeholder="Minutes"
+        type="number"
+        style={{ width: 90 }}
+      />
+      <button onClick={addTimeEntry}>Log</button>
+    </div>
+
+    <ul className="task-list">
+      {timeEntries.map((entry) => (
+        <li className="task" key={entry.id}>
+          <span className="task-title">{entry.activity}</span>
+          <span className="badge bonus">{entry.minutes} min</span>
+          <button className="delete-btn" onClick={() => deleteTimeEntry(entry.id)}>
+            🗑️
+          </button>
+        </li>
+      ))}
+    </ul>
+  </>
+)}
+{viewDate === "today" && history && (
+  <div className="history-card">
+    <div className="history-title">Last 14 days</div>
+    <div className="history-dots">
+      {history.history.map((day) => (
+        <div key={day.date} className={`history-dot ${day.status}`} title={day.date} />
+      ))}
+    </div>
+    <div className="streak-line">🔥 Current streak: {history.currentStreak} days</div>
+  </div>
+)}
     </div>
   );
 }
